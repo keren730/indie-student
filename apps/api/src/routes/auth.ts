@@ -11,6 +11,19 @@ const cookieOptions = {
   maxAge: 30 * 24 * 60 * 60,
 };
 
+// Limits for the routes that cost CPU or let someone guess a password.
+const limits = {
+  // Per IP address.
+  login: { max: 5, timeWindow: '1 minute' },
+  register: { max: 10, timeWindow: '1 hour' },
+  // Per session, not per IP: on a shared family tablet the child at the keyboard is the one locked out.
+  switchToParent: {
+    max: 5,
+    timeWindow: '1 minute',
+    keyGenerator: (request: FastifyRequest) => request.cookies[SESSION_COOKIE] ?? request.ip,
+  },
+};
+
 const credentials = {
   email: { type: 'string', format: 'email', maxLength: 254 },
   // Cap the length: hashing a huge password would be a cheap way to burn server CPU.
@@ -23,6 +36,7 @@ export async function authRoutes(app: FastifyInstance, options: { db: Database }
   app.post<{ Body: { familyName: string; displayName: string; email: string; password: string } }>(
     '/auth/register',
     {
+      config: { rateLimit: limits.register },
       schema: {
         body: {
           type: 'object',
@@ -48,7 +62,10 @@ export async function authRoutes(app: FastifyInstance, options: { db: Database }
 
   app.post<{ Body: { email: string; password: string } }>(
     '/auth/login',
-    { schema: { body: { type: 'object', required: ['email', 'password'], properties: credentials } } },
+    {
+      config: { rateLimit: limits.login },
+      schema: { body: { type: 'object', required: ['email', 'password'], properties: credentials } },
+    },
     async (request, reply) => {
       const token = await login(db, request.body.email, request.body.password);
       if (!token) return reply.code(401).send({ error: 'Invalid email or password' });
@@ -90,6 +107,7 @@ export async function authRoutes(app: FastifyInstance, options: { db: Database }
   app.post<{ Body: { password: string } }>(
     '/auth/switch-to-parent',
     {
+      config: { rateLimit: limits.switchToParent },
       preHandler: requireUser(db),
       schema: {
         body: { type: 'object', required: ['password'], properties: { password: credentials.password } },

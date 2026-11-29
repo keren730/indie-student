@@ -9,7 +9,7 @@ const TEST_DOMAIN = '@profiles-test.example';
 const PASSWORD = 'correct-horse-battery';
 
 describe('child profile switching', () => {
-  const app = buildApp({ db });
+  const app = buildApp({ db, rateLimits: false });
 
   async function newFamily(name: string) {
     const email = `${randomUUID()}${TEST_DOMAIN}`;

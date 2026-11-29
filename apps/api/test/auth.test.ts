@@ -9,7 +9,7 @@ import { families, sessions, users } from '../src/db/schema.js';
 const TEST_DOMAIN = '@auth-test.example';
 
 describe('auth', () => {
-  const app = buildApp({ db });
+  const app = buildApp({ db, rateLimits: false });
 
   const newEmail = () => `${randomUUID()}${TEST_DOMAIN}`;
   const register = (email: string, password = 'correct-horse-battery') =>

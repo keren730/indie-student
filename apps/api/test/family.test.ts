@@ -9,7 +9,7 @@ import { createSession } from '../src/services/auth.js';
 const TEST_DOMAIN = '@family-test.example';
 
 describe('family isolation', () => {
-  const app = buildApp({ db });
+  const app = buildApp({ db, rateLimits: false });
 
   // Registers a family and logs in. Returns the cookie header and the family's ids.
   async function newFamily(name: string) {
