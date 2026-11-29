@@ -35,6 +35,9 @@ export const sessions = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
+    // Who is using the device right now: a child profile the parent switched to.
+    // NULL means the owner (`userId`) themself. If the child is deleted, it falls back to NULL.
+    activeUserId: uuid('active_user_id').references(() => users.id, { onDelete: 'set null' }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

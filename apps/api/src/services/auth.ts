@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import argon2 from 'argon2';
-import { eq, and, gt } from 'drizzle-orm';
+import { eq, and, gt, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { families, sessions, users } from '../db/schema.js';
 
@@ -71,14 +71,56 @@ export async function createSession(database: Database, userId: string): Promise
   return token;
 }
 
-// Finds the user behind a cookie token, or null if the token is unknown or expired.
-export async function getUserByToken(database: Database, token: string): Promise<AuthUser | null> {
+export interface AuthSession {
+  /** Who is using the app right now: the owner, or a child profile they switched to. */
+  user: AuthUser;
+  /** The parent who actually logged in. Needed to switch back. */
+  ownerId: string;
+}
+
+// Finds the session behind a cookie token, or null if the token is unknown or expired.
+export async function getSession(database: Database, token: string): Promise<AuthSession | null> {
   const [row] = await database
-    .select({ id: users.id, familyId: users.familyId, role: users.role, displayName: users.displayName })
+    .select({
+      id: users.id,
+      familyId: users.familyId,
+      role: users.role,
+      displayName: users.displayName,
+      ownerId: sessions.userId,
+    })
     .from(sessions)
-    .innerJoin(users, eq(sessions.userId, users.id))
+    // The active profile if one was chosen, otherwise the owner.
+    .innerJoin(users, eq(users.id, sql`coalesce(${sessions.activeUserId}, ${sessions.userId})`))
     .where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date())));
-  return row ?? null;
+  if (!row) return null;
+  const { ownerId, ...user } = row;
+  return { user, ownerId };
+}
+
+// Switches the session to a child profile of the same family. Returns false if there is no such child.
+export async function switchToChild(database: Database, token: string, familyId: string, childId: string): Promise<boolean> {
+  const [child] = await database
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, childId), eq(users.familyId, familyId), eq(users.role, 'child')));
+  if (!child) return false;
+  await database
+    .update(sessions)
+    .set({ activeUserId: child.id })
+    .where(eq(sessions.id, hashToken(token)));
+  return true;
+}
+
+// Switches the session back to the parent who logged in, but only with their password:
+// a child on a shared device must not be able to get parent powers by tapping a button.
+export async function switchToOwner(database: Database, token: string, ownerId: string, password: string): Promise<boolean> {
+  const [owner] = await database.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, ownerId));
+  if (!owner?.passwordHash || !(await argon2.verify(owner.passwordHash, password))) return false;
+  await database
+    .update(sessions)
+    .set({ activeUserId: null })
+    .where(eq(sessions.id, hashToken(token)));
+  return true;
 }
 
 export async function logout(database: Database, token: string): Promise<void> {

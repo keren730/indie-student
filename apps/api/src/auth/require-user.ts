@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Database } from '../db/client.js';
-import { getUserByToken, type AuthUser } from '../services/auth.js';
+import { getSession, type AuthUser } from '../services/auth.js';
 
 export const SESSION_COOKIE = 'session';
 
@@ -8,6 +8,8 @@ export const SESSION_COOKIE = 'session';
 declare module 'fastify' {
   interface FastifyRequest {
     user?: AuthUser;
+    /** The parent who logged in, even while a child profile is active. */
+    sessionOwnerId?: string;
   }
 }
 
@@ -18,9 +20,10 @@ declare module 'fastify' {
 export function requireUser(db: Database) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const token = request.cookies[SESSION_COOKIE];
-    const user = token ? await getUserByToken(db, token) : null;
-    if (!user) return reply.code(401).send({ error: 'Not logged in' });
-    request.user = user;
+    const session = token ? await getSession(db, token) : null;
+    if (!session) return reply.code(401).send({ error: 'Not logged in' });
+    request.user = session.user;
+    request.sessionOwnerId = session.ownerId;
   };
 }
 
@@ -28,4 +31,15 @@ export function requireUser(db: Database) {
 export function currentUser(request: FastifyRequest): AuthUser {
   if (!request.user) throw new Error('currentUser() called on a route without requireUser');
   return request.user;
+}
+
+export function currentToken(request: FastifyRequest): string {
+  const token = request.cookies[SESSION_COOKIE];
+  if (!token) throw new Error('currentToken() called on a route without requireUser');
+  return token;
+}
+
+export function currentOwnerId(request: FastifyRequest): string {
+  if (!request.sessionOwnerId) throw new Error('currentOwnerId() called on a route without requireUser');
+  return request.sessionOwnerId;
 }
