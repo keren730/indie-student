@@ -1,5 +1,19 @@
 import { sql } from 'drizzle-orm';
-import { pgTable, pgEnum, uuid, text, integer, timestamp, index, primaryKey, check, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  pgEnum,
+  uuid,
+  text,
+  integer,
+  bigint,
+  boolean,
+  jsonb,
+  timestamp,
+  index,
+  primaryKey,
+  check,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
 
 // Example (written for you): one row per family. Every other table hangs off this.
 export const families = pgTable('families', {
@@ -86,5 +100,62 @@ export const topicPrerequisites = pgTable(
     check('no_self_prerequisite', sql`${table.topicId} <> ${table.prerequisiteId}`),
     // The composite key only speeds up lookups starting with topicId; this covers the reverse.
     index('topic_prereq_prerequisite_idx').on(table.prerequisiteId),
+  ],
+);
+
+// A kind of exercise for a topic ("3-digit addition with a carry"). The spec is validated by the
+// question engine before it is used. The seed replaces these wholesale, so they are safe to reload.
+export const exerciseSpecs = pgTable(
+  'exercise_specs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    topicId: uuid('topic_id')
+      .notNull()
+      .references(() => topics.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    spec: jsonb('spec').notNull(),
+  },
+  (table) => [index('exercise_specs_topic_id_idx').on(table.topicId)],
+);
+
+// One run of practice questions. The questions themselves are not stored: they are re-created
+// from `spec` + `seed` (the generator is deterministic). The spec is a COPY, so editing a spec
+// later cannot change what an old session asked.
+export const practiceSessions = pgTable(
+  'practice_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // The person practising. Their family decides who else may look at the results.
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // Restrict: a topic with practice history cannot be deleted by a careless seed.
+    topicId: uuid('topic_id')
+      .notNull()
+      .references(() => topics.id, { onDelete: 'restrict' }),
+    spec: jsonb('spec').notNull(),
+    seed: text('seed').notNull(),
+    questionCount: integer('question_count').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('practice_sessions_user_id_idx').on(table.userId), index('practice_sessions_topic_id_idx').on(table.topicId)],
+);
+
+// One answer to one question. The composite primary key means a question can be answered only once.
+export const practiceAnswers = pgTable(
+  'practice_answers',
+  {
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => practiceSessions.id, { onDelete: 'cascade' }),
+    questionIndex: integer('question_index').notNull(),
+    // bigint (read as a JS number): a 6-digit times 6-digit answer is too big for a 32-bit integer.
+    givenAnswer: bigint('given_answer', { mode: 'number' }).notNull(),
+    correct: boolean('correct').notNull(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.questionIndex] }),
+    check('question_index_not_negative', sql`${table.questionIndex} >= 0`),
   ],
 );

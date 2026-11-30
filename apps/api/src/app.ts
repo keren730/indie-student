@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { authRoutes } from './routes/auth.js';
 import { familyRoutes } from './routes/family.js';
+import { practiceRoutes } from './routes/practice.js';
 import { topicRoutes } from './routes/topics.js';
 
 export interface AppDependencies {
@@ -27,6 +28,7 @@ export function buildApp({ db, rateLimits = true }: AppDependencies) {
   if (rateLimits) app.register(rateLimit, { global: false });
   app.register(authRoutes, { db });
   app.register(familyRoutes, { db });
+  app.register(practiceRoutes, { db });
   app.register(topicRoutes, { db });
 
   return app;

@@ -6,3 +6,6 @@ coverage
 
 # Private learning notes (not part of the public repo)
 notes/
+
+# Specs derived from real study material (never committed)
+apps/api/src/content/private/

@@ -1,6 +1,8 @@
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import type { db } from './client.js';
-import { subjects, topics, topicPrerequisites } from './schema.js';
+import { subjects, topics, topicPrerequisites, exerciseSpecs } from './schema.js';
+import { exerciseSpec } from '../questions/spec.js';
+import type { TopicSpecs } from '../content/synthetic/grade4-math-specs.js';
 import type { CurriculumDef } from '../curriculum/types.js';
 import { assertValidCurriculum } from '../curriculum/validate.js';
 
@@ -62,4 +64,27 @@ function idOf(idBySlug: Map<string, string>, slug: string): string {
   const id = idBySlug.get(slug);
   if (!id) throw new Error(`Unknown topic slug: "${slug}"`);
   return id;
+}
+
+/**
+ * Loads exercise specs for topics. Every spec is validated first. The existing specs of the
+ * listed topics are replaced, so running it twice gives the same result. Practice sessions keep
+ * their own copy of the spec, so replacing these never changes history.
+ */
+export async function seedExerciseSpecs(database: Database, content: TopicSpecs[]): Promise<void> {
+  const parsed = content.map((entry) => ({
+    topic: entry.topic,
+    specs: entry.specs.map((s) => ({ label: s.label, spec: exerciseSpec.parse(s.spec) })),
+  }));
+
+  await database.transaction(async (tx) => {
+    for (const entry of parsed) {
+      const [topic] = await tx.select({ id: topics.id }).from(topics).where(eq(topics.slug, entry.topic));
+      if (!topic) throw new Error(`Unknown topic slug in exercise specs: "${entry.topic}"`);
+      await tx.delete(exerciseSpecs).where(eq(exerciseSpecs.topicId, topic.id));
+      if (entry.specs.length > 0) {
+        await tx.insert(exerciseSpecs).values(entry.specs.map((s) => ({ topicId: topic.id, ...s })));
+      }
+    }
+  });
 }
